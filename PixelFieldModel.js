@@ -714,8 +714,8 @@ var ETCH_DURATION_SEC = 1.25;
 var ETCH_SETTLE_SEC = 0.22;
 var ETCH_MODES = ["laseretch", "beams", "decrypt", "middleout", "sweep"];
 var SHIMMER_PERIOD_SEC = 5.5;
-var FRAME_INTERVAL_IDLE_MS = 34;   // ~30 FPS ambient
-var FRAME_INTERVAL_ACTIVE_MS = 25; // ~40 FPS during pointer/etch/ripple interaction
+var FRAME_INTERVAL_IDLE_MS = 25;   // ~40 FPS
+var FRAME_INTERVAL_ACTIVE_MS = 20; // ~50 FPS during interaction
 
 var SIN_LUT_SIZE = 256;
 

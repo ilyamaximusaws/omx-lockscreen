@@ -13,7 +13,7 @@ Item {
   property bool omxShowWordmark: true
   readonly property bool effectiveShowWordmark: showWordmark && omxShowWordmark
   property string wordmarkText: "OMARCHY"
-  property real minCellSize: 4
+  property real minCellSize: 24
   property var overridePaletteSpec: null
   property string overrideEtchMode: ""
   property var quietRects: []
@@ -462,59 +462,12 @@ Item {
     }
   }
 
-  function pointerMoved(px, py) {
-    pointerX = px
-    pointerY = py
-    pointerTargetStrength = pointerQuietStrength(px, py)
-    if (Style.reduceMotion && active) requestRender(0)
-  }
-
-  function pointerPressed(px, py) {
-    pointerX = px
-    pointerY = py
-    if (hitTestWordmark(px, py)) {
-      if (!Style.reduceMotion) triggerEtch()
-      return
-    }
-    if (Style.reduceMotion) return
-    pointerTargetStrength = 0
-    activeHoldRipple = { x: px, y: py, startMs: Date.now() }
-  }
-
-  function pointerReleased(px, py) {
-    if (!activeHoldRipple) return
-    let nowMs = Date.now()
-    let charge = Math.min((nowMs - activeHoldRipple.startMs) / 1000 / Model.RIPPLE_CHARGE_DURATION, 1)
-    spawnRipple(activeHoldRipple.x, activeHoldRipple.y, charge, nowMs, false)
-    activeHoldRipple = null
-    pointerTargetStrength = pointerQuietStrength(px, py)
-  }
-
-  function pointerExited() {
-    pointerTargetStrength = 0
-    activeHoldRipple = null
-  }
-
-  function pulsePrompt(px, py, isError) {
-    if (!active || Style.reduceMotion) return
-    let nowMs = Date.now()
-    spawnRipple(px, py, isError ? 0.95 : 0.15, nowMs, !!isError)
-  }
-
-  function spawnRipple(x, y, charge, nowMs, isError) {
-    let fromSize = Model.RIPPLE_FROM_BASE + Model.RIPPLE_FROM_CHARGE * charge
-    let next = ripples.slice(-5)
-    next.push({
-      x: x,
-      y: y,
-      bornMs: nowMs,
-      from: fromSize,
-      to: (fromSize + (isError ? 3.5 : 1.0) + 3.2 * charge) * (0.92 + Math.random() * 0.16),
-      life: (isError ? 0.85 : (0.55 + 0.55 * charge)) * (0.92 + Math.random() * 0.16),
-      err: !!isError
-    })
-    ripples = next
-  }
+  function pointerMoved(px, py) {}
+  function pointerPressed(px, py) {}
+  function pointerReleased(px, py) {}
+  function pointerExited() {}
+  function pulsePrompt(px, py, isError) {}
+  function spawnRipple(x, y, charge, nowMs, isError) {}
 
   // Updates shared lights + active ripples once per tick before Canvas paints.
   function updateSimulation(nowMs) {
@@ -663,6 +616,13 @@ Item {
 
   property int frameLightCount: 0
   property int frameRippleCount: 0
+  // Cached per-column noise weights (allocated once per grid width).
+  property var nzSx1: null
+  property var nzC0a: null
+  property var nzC1a: null
+  property var nzSx2: null
+  property var nzC0b: null
+  property var nzC1b: null
   property real frameTSec: 0
   property bool frameReduce: false
 
@@ -759,11 +719,55 @@ Item {
       let lastFill = cssTable[0]
       let showIntro = introNorm < 1.0
 
+      // Precompute per-column horizontal noise weights once per frame.
+      if (!root.nzSx1 || root.nzSx1.length !== cols) {
+        root.nzSx1 = new Float32Array(cols)
+        root.nzC0a = new Int32Array(cols)
+        root.nzC1a = new Int32Array(cols)
+        root.nzSx2 = new Float32Array(cols)
+        root.nzC0b = new Int32Array(cols)
+        root.nzC1b = new Int32Array(cols)
+      }
+      let nzSx1 = root.nzSx1, nzC0a = root.nzC0a, nzC1a = root.nzC1a
+      let nzSx2 = root.nzSx2, nzC0b = root.nzC0b, nzC1b = root.nzC1b
+      for (let ci = 0; ci < cols; ci++) {
+        let x1 = u1Arr[ci] + offX1
+        let ix1 = Math.floor(x1)
+        let fx1 = x1 - ix1
+        let e0a = ix1 & 127
+        nzC0a[ci] = e0a
+        nzC1a[ci] = (e0a + 1) & 127
+        nzSx1[ci] = fx1 * fx1 * (3 - 2 * fx1)
+
+        let x2 = u2Arr[ci] + offX2
+        let ix2 = Math.floor(x2)
+        let fx2 = x2 - ix2
+        let e0b = ix2 & 127
+        nzC0b[ci] = e0b
+        nzC1b[ci] = (e0b + 1) & 127
+        nzSx2[ci] = fx2 * fx2 * (3 - 2 * fx2)
+      }
+
       for (let rowIdx = 0; rowIdx < rows; rowIdx++) {
         let cy = cyArr[rowIdx]
         let v1 = v1Arr[rowIdx] + offY1
         let v2 = v2Arr[rowIdx] + offY2
         let rowBase = rowIdx * cols
+
+        // Per-row vertical noise weights for both layers.
+        let iy1 = Math.floor(v1)
+        let fy1 = v1 - iy1
+        let r0a = (iy1 & 127) << 7
+        let r1a = ((iy1 + 1) & 127) << 7
+        let sy1 = fy1 * fy1 * (3 - 2 * fy1)
+        let invSy1 = 1 - sy1
+
+        let iy2 = Math.floor(v2)
+        let fy2 = v2 - iy2
+        let r0b = (iy2 & 127) << 7
+        let r1b = ((iy2 + 1) & 127) << 7
+        let sy2 = fy2 * fy2 * (3 - 2 * fy2)
+        let invSy2 = 1 - sy2
 
         for (let colIdx = 0; colIdx < cols; colIdx++) {
           let idx = rowBase + colIdx
@@ -805,8 +809,23 @@ Item {
           let h = 0
           let nVal = 0.5
           if (cf > 0.002) {
-            nVal = 0.6 * Model.sampleValueNoise(vNoise, u1Arr[colIdx] + offX1, v1)
-                 + 0.4 * Model.sampleValueNoise(vNoise, u2Arr[colIdx] + offX2, v2)
+            // Inlined bilinear value-noise sample (same math as Model.sampleValueNoise,
+            // with per-column/per-row weights hoisted out of the cell loop).
+            let sa0 = nzC0a[colIdx], sa1 = nzC1a[colIdx], sx1 = nzSx1[colIdx]
+            let va00 = vNoise[r0a + sa0]
+            let va10 = vNoise[r0a + sa1]
+            let va01 = vNoise[r1a + sa0]
+            let va11 = vNoise[r1a + sa1]
+            let n1v = (va00 + (va10 - va00) * sx1) * invSy1 + (va01 + (va11 - va01) * sx1) * sy1
+
+            let sb0 = nzC0b[colIdx], sb1 = nzC1b[colIdx], sx2 = nzSx2[colIdx]
+            let vb00 = vNoise[r0b + sb0]
+            let vb10 = vNoise[r0b + sb1]
+            let vb01 = vNoise[r1b + sb0]
+            let vb11 = vNoise[r1b + sb1]
+            let n2v = (vb00 + (vb10 - vb00) * sx2) * invSy2 + (vb01 + (vb11 - vb01) * sx2) * sy2
+
+            nVal = 0.6 * n1v + 0.4 * n2v
             let sparkle = sLut[(timePhase + spPhase[idx]) & sLutMask]
             h = cf * (0.3 + 0.52 * nVal * nVal + 0.18 * sparkle) * 0.62
           }
