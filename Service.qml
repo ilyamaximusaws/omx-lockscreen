@@ -954,7 +954,7 @@ Item {
 
   Timer {
     id: idleBlankTimer
-    readonly property int idleMs: 5000
+    readonly property int idleMs: 20000
     // A resume reaches this as soon as the kernel thaws, seconds before the
     // panel lights (on NVIDIA it waits out a VT switch and a modeset), so the
     // idle run-up blanked the lock just as it appeared.
@@ -988,6 +988,38 @@ Item {
     respectInhibitors: false
     onIsIdleChanged: {
       if (isIdle && root.lockRequested && !root.authenticatingPassword && !idleBlankTimer.running) root.runBlank()
+    }
+  }
+
+  // If the panel is lit by anything other than input on the lock surface
+  // (e.g. an external `omarchy-brightness-display on`), the lock keeps showing
+  // its last blanked frame and looks frozen. While blanked, watch the compositor
+  // DPMS state and resume the view the moment the panel is lit again.
+  Timer {
+    id: blankWatch
+    interval: 1500
+    repeat: true
+    running: true
+    onTriggered: {
+      if (root.displaysBlanked && root.lockRequested && !dpmsProbe.running) dpmsProbe.running = true
+    }
+  }
+
+  Process {
+    id: dpmsProbe
+    command: ["hyprctl", "monitors", "-j"]
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: {
+        let lit = false
+        try {
+          let monitors = JSON.parse(text)
+          for (let i = 0; i < monitors.length; i++) {
+            if (monitors[i].dpmsStatus) { lit = true; break }
+          }
+        } catch (e) {}
+        if (lit && root.displaysBlanked) root.runWake()
+      }
     }
   }
 
