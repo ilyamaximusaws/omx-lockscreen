@@ -127,7 +127,7 @@ Item {
     anchors.fill: parent
     color: pixelField.palette ? pixelField.palette.bgCss : Commons.Color.background
 
-    readonly property real heroWordmarkHeight: pixelField.computedWordmarkHeight
+    readonly property real heroWordmarkHeight: pixelField.effWordmarkHeight
     readonly property real heroWordmarkGap: Math.round(pixelField.computedCellSize * 4.2)
     readonly property real heroFaceGap: Math.round(root.fieldHeight * 0.36)
     readonly property real heroPromptHeight: (faceTile.visible ? faceTile.height + heroFaceGap : 0) + root.fieldHeight

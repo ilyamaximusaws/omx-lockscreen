@@ -43,6 +43,10 @@ Item {
   )
   readonly property real computedWordmarkActualWidth: computedCellSize * wmCols
   readonly property real computedWordmarkHeight: computedCellSize * wmRows
+  // Visual scale of the etched wordmark (grid stays coarse for cheap rendering).
+  property real wordmarkScale: 0.46
+  readonly property real effWordmarkWidth: computedWordmarkActualWidth * wordmarkScale
+  readonly property real effWordmarkHeight: computedWordmarkHeight * wordmarkScale
 
   readonly property string stateHome: Quickshell.env("HOME") + "/.local/state"
   readonly property string omxStatePath: stateHome + "/omarchy/omx-base/state.json"
@@ -873,10 +877,13 @@ Item {
   Canvas {
     id: wordmarkCanvas
     visible: root.effectiveShowWordmark
-    x: root.wordmarkX
-    y: root.wordmarkY
-    width: Math.max(1, Math.round(root.wordmarkW))
-    height: Math.max(1, Math.round(root.wordmarkH))
+    readonly property real wmCell: root.cellSize * root.wordmarkScale
+    readonly property real wmPxW: Math.max(1, Math.round(root.wmCols * wmCell))
+    readonly property real wmPxH: Math.max(1, Math.round(root.wmRows * wmCell))
+    x: Math.round(root.wordmarkX + (root.wordmarkW - wmPxW) / 2)
+    y: Math.round(root.wordmarkY + (root.wordmarkH - wmPxH))
+    width: wmPxW
+    height: wmPxH
     smooth: false
     antialiasing: false
     renderStrategy: Canvas.Cooperative
@@ -894,7 +901,9 @@ Item {
 
       ctx.clearRect(0, 0, width, height)
 
-      let L = root.cellSize
+      let L = wordmarkCanvas.wmCell
+      let fx = root.wordmarkX
+      let fy = root.wordmarkY
       let pixels = root.wordmarkPixels
       let count = pixels.length
       let cssTable = root.palette.css
@@ -921,8 +930,6 @@ Item {
       let mode = root.etchMode
       let wmW = Math.max(1, root.wmCols)
       let wmH = Math.max(1, root.wmRows)
-      let fx = root.wordmarkX
-      let fy = root.wordmarkY
 
       let lightCount = root.frameLightCount
       let rCount = root.frameRippleCount
